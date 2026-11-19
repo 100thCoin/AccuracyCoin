@@ -17418,7 +17418,7 @@ AllTestMenuPalette:	; The color palette used in the results screen of the all-te
 	.byte $2D,$30,$30,$30,$0F,$31,$31,$31,$0F,$30,$30,$30,$0F,$30,$30,$30	
 SetUpAllTestMenuPalette:
 	LDY #$20
-	.byte $9D ; CMP Absolute (skip the upocoming LDY)
+	.byte $9D ; CMP Absolute (skip the upcoming LDY)
 SetUpDefaultPalette: ; This function overwrites palette RAM with the values in the above table.
 	LDY #0
 	LDA #$3F
