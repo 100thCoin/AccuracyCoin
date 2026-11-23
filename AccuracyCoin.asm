@@ -82,7 +82,7 @@ PostAllPassTally = $38
 PrintDecimalTensCheck = $39
 result_VblankSync_PreTest = $3A
 DebugMode = $3B
-IncorrectReturnAddressOffset = $3C
+rtsOff = $3C
 AllTestMenuTestNameOffsetLo = $3D
 AllTestMenuTestNameOffsetHi = $3E
 AllTestMenuTotalSkipped = $3F
@@ -4093,7 +4093,6 @@ TEST_PPU_IO_Open_Bus:
 	STA $2005
 	TYA
 	LDA $2000
-	CMP #$00
 	BNE TEST_FailPPUOpenBus
 	
 	; Writing to $2006 updates the PPU IO bus
@@ -6534,7 +6533,6 @@ TEST_DMA_Plus_2007R:
 	NOP	
 	
 	;;; Test 1 [DMA + $2007 Read]: verify PPU buffer behavior ;;;
-	CMP #$00
 	BEQ TEST_Fail7 ; if the value of A is $00, then your PPU buffer is probably not implemented correctly.
 	INC <ErrorCode
 	
@@ -8598,7 +8596,6 @@ TEST_APURegActivation_Eval_2:
 	LDY #02							; It probably should have been INY's for neatness, but this saves 2 CPU cycles.
 TEST_APURegActivation_Skip0401:
 	LDA $500,X						; Read the value copied from OAM
-	CMP #$00						; This should be 00
 	BNE FAIL_APURegActivation		; If it's not $00, you fail
 	INY								; Increment Y for the next one.
 	CPY #$20
@@ -9703,7 +9700,6 @@ TEST_IFlagLatency:
 	; IRQ should happen here.
 	NOP
 	LDA <$50	; the IRQ routine will overwrite this value, so it should be $00 instead of $5A
-	CMP #00
 	BNE FAIL_IFlagLatency1
 	INC <ErrorCode
 
@@ -9838,7 +9834,6 @@ TEST_IFlagLatency_Branch1:
 	; IRQ should happen here.
 	INX 
 	LDA <$50
-	CMP #$00
 	BNE FAIL_IFlagLatency2
 	INC <ErrorCode
 	
@@ -10147,6 +10142,14 @@ TEST_NmiAndBrk_AnswerNMI:
 	.byte $A4, $A4, $A4, $A4, $A4, $A4, $A4, $A4, $A4, $A4, $36, $36, $36, $36, $36, $36, $36, $36, $36, $36, $36, $36, $36, $36, $36, $26, $26, $26, $26, $26, $26, $26, $26
 TEST_NmiAndBrk_AnswerBRK:
 	.byte $36, $36, $36, $36, $36, $36, $36, $36, $36, $36, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $36, $36, $36, $36, $36, $36, $36, $36
+	
+TEST_NmiAndIrq_AnswerNMI:
+	.byte $A4, $A4, $A4, $A4, $A4, $A4, $A4, $A4, $A4, $A4, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26
+	.byte $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26
+
+TEST_NmiAndIrq_AnswerIRQ:
+	.byte $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00
+	.byte $00, $00, $00, $00, $00, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26
 
 	;;;;;;;;;;;;;;;;;;;;;;;
 	;;; NMI Overlap IRQ ;;;
@@ -10218,7 +10221,7 @@ TEST_NmiAndIrq_ConfirmIRQ:             ;
 	BEQ TEST_NmiAndIrq_PostLoop        ; else, +2	
 	                                   ; If you count all the CPU cycles of the instructions in this loop, then we have exactly 29510 CPU cycles to get rid of in order to make this loop happen 1 ppu cycle later each iteration relative to vblank.
 	JSR ClockslideFromWord             ;
-	.word 29489                        ;	
+	.word 29490                        ;	
 	JSR EnableNMI                      ; 30 CPU cycles.
 	LDA #0                             ; +2
 	STA <$51                           ; +3
@@ -10270,15 +10273,6 @@ TEST_NmiAndIrq_AnswerIRQLoopOff:       ;
 
 FAIL_NmiAndIrq:
 	JMP TEST_Fail	
-	
-TEST_NmiAndIrq_AnswerNMI:
-	.byte $A4, $A4, $A4, $A4, $A4, $A4, $A4, $A4, $A4, $A4, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26
-	.byte $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26
-
-TEST_NmiAndIrq_AnswerIRQ:
-	.byte $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00
-	.byte $00, $00, $00, $00, $00, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26, $26
-
 
 
 TEST_APU_Prep:
@@ -11786,7 +11780,6 @@ DMC_Conflicts_AnswerLoop:
 	JMP DMC_Conflicts_AnswerMid
 DMC_Conflicts_AnswerZero:
 	LDA $500, X
-	CMP #$00
 	BNE FAIL_DMC_Conflicts
 DMC_Conflicts_AnswerMid:
 	INX
@@ -14748,8 +14741,7 @@ TEST_JSREdgeCases:
 	; This test is actually ran briefly after power on, since the results are used in "CopyReturnAddressToByte0" and "FixRTS"
 	; If the opcode is at address $1234, the return address pushed to the stack is $1236.
 	; An RTS instruction would then return to $1236, and increment the PC to $1237.
-	LDA <IncorrectReturnAddressOffset
-	CMP #0
+	LDA <rtsOff           ; First things first, if this isn't zero fail the test.
 	BNE FAIL_JSREdgeCases
 	INC <ErrorCode
 
@@ -17436,66 +17428,77 @@ SetUpPaletteLoop:
 	RTS
 ;;;;;;;
 	
-CopyReturnAddressToByte0: ; Several helper functions have a series of bytes following them that need to be read to adjust how the function runs.
-	; For instance, JSR PrintText has a .word, and a string+terminator following a .byte
-	; This function just takes the return address from the previous JSR instruction, adds 1 to it, and stores both bytes in a word at address $0000
-	; That way, you can easily run LDA [$0000], Y to read the bytes that followed the JSR instruction.
-	; NOTE: This will corrupt the stack. see FixRTS below.
-	; NOTE: If your emulator pushes the wrong return address from RTS, this function will still work, as it was detected and stored in IncorrectReturnAddressOffset.
-	PLA
-	STA <$02
-	PLA
-	STA <$03
-	PLA
-	STA <$00
-	PLA
-	STA <$01
-	LDA <$00
-	SEC
-	SBC <IncorrectReturnAddressOffset
-	STA <$00
-	INC <$00 ; INC the low byte
-	BNE CPYRTS0
-	INC <$01 ; If needed, INC the high byte
-CPYRTS0:	
-	LDA <$03
-	PHA
-	LDA <$02
-	PHA
-	RTS
-;;;;;;;
+;;; CopyReturnAddressToByte0 ;;;
+; Several helper functions have a series of bytes following them that need to be read to adjust how the function runs.
+; For instance, JSR PrintText has a .word, and a string+terminator following a .byte
+; This function just takes the return address from the previous JSR instruction, adds 1 to it, and stores both bytes in a word at address $0000.
+; That way, you can easily run LDA ($0000), Y to read the bytes that followed the JSR instruction.
+; NOTE: This will corrupt the stack. see FixRTS below.
+; NOTE: If your emulator pushes the wrong return address from RTS, this function will still work, as it was detected and stored in rtsOff.
+CopyReturnAddressToByte0: 	
+	PLA         ; Pull the return address low byte off the stack.
+	STA <$02    ; Store it in RAM so we can restore it at the end of the subroutine.
+	PLA         ; Pull the return address high byte off the stack.
+	STA <$03    ; Store it in RAM so we can restore it at the end of the subroutine.
+	PLA         ; Pull the return address that we are interested in's low byte off the stack.
+	STA <$00    ; Store it in RAM at address $0000.
+	PLA         ; Pull the return address that we are interested in's high byte off the stack.
+	STA <$01    ; Store it in RAM at address $0001.
+	LDA <$00    ; Start with the low byte.
+	SEC         ; Subtract the difference between what the return address should be and what this emulator actually used.
+	SBC <rtsOff ; An accurate emulator will subtract zero, and nothing will change.
+	STA <$00    ; Update the low byte if it was changed.
+	BCS CPYRTSV ; If subtracting `rtsOff` did not result in a page boundary being crossed, skip ahead.
+	DEC <$01    ; If needed, DEC the high byte. Assuming `rtsOff` == 1, this will probably be undone momentarily.
+CPYRTSV:        ;	
+	INC <$00    ; INC the low byte, since JSR pushes the return address one byte earlier than the data we want to read.
+	BNE CPYRTS0 ; Check if the low byte overflowed.
+	INC <$01    ; If needed, INC the high byte.
+CPYRTS0:        ;
+	LDA <$03    ; Restore the return address that we initially pulled off the stack.
+	PHA         ; Push the high byte first.
+	LDA <$02    ; Read the other half of the return address.
+	PHA         ; Then push the low byte.
+	RTS         ; And return!
+;;;;;;;;;;;;;;;;;
 
-AddAToByte0: ; This function adds the A register to the word at $0000
-	; Since many functions pull the return address off and store values at address $0000, it's very convenient to add a number to the word at $0000 
-	CLC
-	ADC <$00
-	STA <$00
-	BCC ADDRTS0
-	INC <$01 ; If needed, INC the high byte
-ADDRTS0:
-	RTS
-;;;;;;;
+;;; AddAToByte0 ;;;
+; This function adds the A register to the word at $0000.
+; Since many functions pull the return address off and store values at address $0000, it's very convenient to add a number to the word at $0000.
+AddAToByte0:    ;
+	CLC         ;
+	ADC <$00    ; Add address $0000 to the A register.
+	STA <$00    ; And store this in address $0000.
+	BCC ADDRTS0 ; Check if we overflowed address $0000.
+	INC <$01    ; If needed, INC the high byte, address $0001.
+ADDRTS0:        ;
+	RTS         ;
+;;;;;;;;;;;;;;;;;
 
-FixRTS:	; Correct the return address so any stack modifications for other functions won't cause issues
-	PLA ; pull off the current return address	
-	STA <$02
-	PLA
-	STA <$03 
-	DEY ; the RTS address needs to be -1 of the following instruction.
-	TYA
-	JSR AddAToByte0
-	LDA <$01 ; add Byte0 to the return stack
-	PHA
-	LDA <$00
-	CLC
-	ADC <IncorrectReturnAddressOffset
-	PHA
-	LDA <$03 ; add back the return address from this function
-	PHA
-	LDA <$02
-	PHA
-	RTS
-;;;;;;;
+;;; FixRTS ;;;
+; Correct the return address so any stack modifications for other functions won't cause issues.
+; The offset you want to add to the return address must be in the Y register.
+; Which is convenient, since you were probably running LDA ($0000), Y anyway, so Y should be all set up.
+FixRTS:	            ;
+	PLA             ; Pull the return address low byte off the stack.
+	STA <$02        ; Store it in RAM so we can restore it at the end of the subroutine.
+	PLA             ; Pull the return address high byte off the stack.
+	STA <$03        ; Store it in RAM so we can restore it at the end of the subroutine.
+	DEY             ; The RTS address needs to be -1 of the following instruction.
+	TYA             ; We want to add Y to address $0000, so let's transfer Y to A.
+	JSR AddAToByte0 ; Add A to $0000.
+	LDA <$01        ; Push address $0000 back to the stack as a return address.
+	PHA             ; Push the high byte first.
+	LDA <$00        ; Read the low byte.
+	CLC             ; Add the difference between what the return address should be and what this emulator actually used.
+	ADC <rtsOff     ; An accurate emulator will add zero, and nothing will change.
+	PHA             ; Push the low byte.
+	LDA <$03        ; Add back the return address from this function.
+	PHA             ; Push the high byte first.
+	LDA <$02        ; Read the other half of the return address.
+	PHA             ; Then push the low byte.
+	RTS             ; And return!
+;;;;;;;;;;;;;;;;;;;;;
 
 LoadSuiteMenuNoRendering:	; This only sets up the pointers for tests and results, as well as menuHeight, without any updates to the nametable. Used in the "run every test in the ROM" subroutine.
 	STY <Copy_Y
@@ -18933,7 +18936,7 @@ ClockslideFromWord: ; Delay somewhere between 256 and 65536 CPU cycles.
                     ;
     LDA #1          ; starting at the old return address +1, read the two bytes that followed the JSR to ClockslideFromWord.
     SEC             ; set the carry flag for the upcoming SBC. We want to make sure emulators that handle JSR incorrectly can still run this.
-    SBC <IncorrectReturnAddressOffset ; Subtract the value from address $003C that was set from a test around power on.
+    SBC <rtsOff     ; Subtract the value from address $003C that was set from a test around power on.
     TAY             ; Transfer the result to Y. At this point Y should equal 1 on an accurate emulator, and 2+ on an inaccurate one.
     LDA [$0000],Y   ; a JSR to ClockslideFromWord should be followed with a 16 bit .word
     STA <$20        ; We just read the low byte of this .word, and store it at address $20.
@@ -19033,7 +19036,6 @@ TEST_IFlagLatency_Branch3:
 	; IRQ should happen here.
 	INX
 	LDA <$50
-	CMP #$00
 	BNE FAIL_IFlagLatencyC
 	INC <ErrorCode
 	JMP TEST_IFlagLatency_Test_C
@@ -19150,17 +19152,17 @@ sync_dmc_fail:
 	; the next DMA is at (432) cycles, so we have 406 cycles to go.
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
+;;; VerifyReturnAddressesAreCorrect;;;
+; Verify the JSR instruction is pushing the correct value for the return address.
 VerifyReturnAddressesAreCorrect:
-	TSX
-	INX
-	LDA $100, X
-	; $02 is the correct value to read here. A value of $03 is wrong. $04 is right out.
-	; Anyway, subtract by 2.
-	SEC
-	SBC #02
-	STA <IncorrectReturnAddressOffset
-	RTS
-;;;;;;;
+	TSX         ; Transfer the stack pointer to X
+	INX         ; Increment X, so now we can read from $100, X to get the low byte of the return address.
+	LDA $100, X ; $02 is the correct value to read here. A value of $03 is wrong. $04 is right out.
+	SEC         ; Anyway, subtract by 2.
+	SBC #02     ; The resulting value is how wrong the emulator's return address is.
+	STA <rtsOff ; Record this. A lot of subroutines need to read arguments from the return address, so we need to make sure we read from the right place.
+	RTS         ;
+;;;;;;;;;;;;;;;;;
 
 VblSync_Plus_A: ; In this context, the value of A will translate to 1 additional PPU cycle. (by stalling for 29781*A CPU cycles)
 	PHA
