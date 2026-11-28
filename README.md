@@ -9,6 +9,9 @@ Here's an example of the menu in this ROM shown on an emulator failing a test, p
 
 <img width="512" height="480" alt="AccuracyCoin_Example" src="https://github.com/user-attachments/assets/a8b9aecf-7d9c-49ad-9c1c-15f4fd60705a" />
 
+# Building AccuracyCoin
+To build AccuracyCoin use `nesasm AccuracyCoin.asm` and you get the file `AccuracyCoin.nes` you can use in your emulator.
+
 # Navigating the menus
 Use the D-Pad to move the cursor up or down.  
 Pressing A will run the highlighted test.  
