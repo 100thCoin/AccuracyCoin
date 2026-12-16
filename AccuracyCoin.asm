@@ -2533,7 +2533,7 @@ TEST_2007StressTest_Loop2:
 	JSR Clockslide_50
 	JSR Clockslide_36
 	
-	LDA $2007   ; read on dot 0. Repeat this every 29781 cpu cycles.
+	LDA $2007   ; read on dot 0. Repeat this every 29781 cpu cycles. (This test runs on scanline 1)
 	LDA #0      ;
 	STA $2001   ; Disable rendering
 	LDA $2007   ; Read the contents of the buffer.
@@ -3549,6 +3549,75 @@ TEST_RMW2007_ClearNametable2Loop:
 	BNE TEST_RMW2007_ClearNT2Loop2	
 	RTS
 ;;;;;;;
+
+TEST_AttributesAsTiles:
+	;;; Test 1 [Attributes as Tiles]: The attribute table bytes can be rendered as tile data if the VRAM Address is set to $23C0, or 2FC0 ;;;
+	; In this example, I'm moving the VRAM Address (the v register of the PPU) to $2FC0.
+	; This results in the top 16 scanlines on the screen reading from $2FC0 through $2FFF as tile data!
+	; In this test, I write the value $24 to all of these bytes, (an empty tile) except for a single tile, where I write $25 (a '.' symbol.)
+	; This test relies on a sprite zero hit with the attribute tiles being rendered.
+
+	JSR DisableRendering
+	JSR ClearNametable2_With24 ; Nametable 2 is polluted from other tests. Since it gets drawn during this test, let's clear it first.
+
+	JSR SetPPUADDRFromWord ; move the v register to $2FC0
+	.byte $2F, $C0
+
+	LDA #$24
+	LDX #$40
+TEST_AttributesAsTiles_loop:
+	STA $2007	; Write $24 to the following $40 bytes. (everything from $2FC0 to $2FFF)
+	DEX
+	BNE TEST_AttributesAsTiles_loop
+
+	JSR SetPPUADDRFromWord ; move the v register to $2FC8
+	.byte $2F, $C8
+	LDA #$25
+	STA $2007 ; Write $25 to VRAM $2FC8.
+	JSR SetUpSpriteZero
+	.byte $00, $25, $FF, $40
+
+	JSR SetPPUADDRFromWord ; Set the v and t registers to $2FC0 for the test.
+	.byte $2F, $C0	
+	JSR DoSpriteZeroHitTest ; This just renders a full screen and reads from $2002, AND #$40
+	BEQ FAIL_AttributesAsTiles ; If sprite zero hit did not occur, fail the test.
+	; Let's also verify the sprite zero hits are properly working by intentionally missing this sprite zero hit.
+	JSR SetUpSpriteZero
+	.byte $00, $25, $FF, $42
+	JSR DoSpriteZeroHitTest ; This just renders a full screen and reads from $2002, AND #$40
+	BNE FAIL_AttributesAsTiles ; If sprite zero hit *did* not occur, fail the test.
+	INC <ErrorCode
+	
+	;;; Test 2 [Attributes as Tiles]: With a vertical nametable arrangement, which nametable is drawn when 't' points to the attribute tables? ;;;
+	; Surprise! It should render the same nametable as the attribute bytes we are looking at!
+	LDA #0
+	STA <dontSetPointer
+	JSR PrintCHR
+	.word $2C38
+	.byte $25, $FF
+	JSR SetPPUADDRFromWord ; Set the v and t registers to $2FC0 for the test.
+	.byte $2F, $C0	
+	JSR SetUpSpriteZero
+	.byte $18, $25, $FF, $C0
+	JSR DoSpriteZeroHitTest ; This just renders a full screen and reads from $2002, AND #$40
+	BEQ FAIL_AttributesAsTiles ; If sprite zero hit did not occur, fail the test.	
+	INC <ErrorCode
+	;;; Test 3 [Attributes as Tiles]: Just double checking here... the attributes should NOT be drawn under normal screen scroll circumstances. ;;;
+
+	JSR SetPPUADDRFromWord ; Set the v and t registers to $2FC0 for the test.
+	.byte $27, $80
+	JSR DoSpriteZeroHitTest ; This just renders a full screen and reads from $2002, AND #$40
+	BEQ FAIL_AttributesAsTiles ; If sprite zero hit did not occur, fail the test.
+	
+	;; END OF TEST ;;
+
+	LDA #1
+	RTS
+;;;;;;;
+
+FAIL_AttributesAsTiles:
+	JMP TEST_Fail
+
 
 	.bank 1
 	.org $A000	; This next line of code is located at address $A000 in the ROM.
@@ -6984,6 +7053,8 @@ TEST_NMI_Suppression_End:
 TEST_NMI_Suppression_Expected_Results:
 	; With a single CPU/PPU clock alignment, this will be off by 1.
 	; skip reading the FF bytes. it could be 00 or 02. The final FF could be 01/03.
+	; Bit 0 is the value read from $2002.7
+	; Bit 1 is set if the NMI occurs.
 	.byte $FF, $02, $02, $FF, $00, $01, $FF, $03, $03, $03
 	
 FAIL_NMI_Suppression:
@@ -7012,7 +7083,7 @@ TEST_NMI_VBL_End_Loop:
 	INX	
 	CPX #$07
 	BNE TEST_NMI_VBL_End_Loop ; loop until X=7
-	; Address $50 should now look exactly like TEST_VBlank_Beginning_Expected_Results
+	; Address $50 should now look exactly like TEST_NMI_VBL_End_Expected_Results
 	; Now let's do the same thing again, but with the NMI occurring after a 2-cycle NOP instead of the 4-cycle PLA.
 	; The timing of the NMI occurring should be exactly the same despite the interrupt polling occurring on a different cycle.
 	LDX #0
@@ -7036,7 +7107,7 @@ TEST_NMI_VBL_End_Loop2:
 	INX	
 	CPX #$07
 	BNE TEST_NMI_VBL_End_Loop2 ; loop until X=7
-	; Address $50 should now look exactly like TEST_VBlank_Beginning_Expected_Results
+	; Address $60 should now look exactly like TEST_NMI_VBL_End_Expected_Results
 	
 	LDX #0
 TEST_NMI_VBL_End_Loop3:
@@ -7102,6 +7173,7 @@ TEST_NMI_Disabled_VBL_Skip:
 ;;;;;;;;;;;;;;;;;
 
 TEST_NMI_Disabled_VBL_Start_Expected_Results:
+						; A value of 00 means the NMI did not occur. 01 means it did.
 						; This $FF could be a 00, or a 01, so skip it in the evaluation.
 	.byte $00, $00, $00, $FF, $01, $01, $01
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -14507,90 +14579,145 @@ OAMDATA_Check:
 ;;;;;;;
 
 TEST_OAM_Corruption:
-	; Brief synopsis:
-	; If rendering is disabled during a visible scanline, OAM is going to be corrupted on the next visible pixel.
-	; 8 bytes of OAM get replaced with the first 8 bytes of OAM.
-	; The 8 bytes that get replaced correlate to the secondary OAM address at the moment rendering was disabled.
-	; Though to complicate things, the moment rendering is disabled is "CPU/PPU Clock alignment dependent". 
-	; 	- That just means this test will be more complicated for me to make, as I want the results to be consistent regardless of alignment.
+	; OAM Corruption is a bit complicated to understand, because OAM itself is a bit complicated when you get to a low enough level.
+	; First things first, let's talk about how OAM is set up.
+	; If you have been imagining OAM as an array of 256 bytes, and a secondary array of 32 bytes, we're going to need to change that.
+	; There are 32 "rows", and each row has 9 bytes, which will will call "columns".
+	; Here's how the columns are typically used (though as you will find in the "misaligned OAM Behavior" test, this is not always the case)
+	; Column 0 is used as the Y position of an object.
+	; Column 1 is used as the tile ID, used to look up what pattern the object will be drawn with.
+	; Column 2 is used as the 5-bit attribute data, and is missing bits 2, 3, and 4.
+	; Column 3 is used as the X position of an object.
+	; Column 4 is used as the Y position of an object.
+	; Column 5 is used as the tile ID, used to look up what pattern the object will be drawn with.
+	; Column 6 is used as the 5-bit attribute data, and is missing bits 2, 3, and 4.
+	; Column 7 is used as the X position of an object.
+	; Column 8 is special, as it is used to store a single byte of secondary OAM. Misaligned OAM behavior will not change that.
 	;
-	; So what's going on?
-	; Rendering was enabled, we're in the middle of a scanline that contains sprite evaluation (pre-render line through line 239), and rendering was disabled (no BG, no sprites).
-	;	- On the first PPU cycle after rendering is enabled on a visible scanline, OAM corruption will occur. 
-	;	- However, at the moment rendering was disabled, we need to know the value of the Secondary OAM Address, as that will determine exactly which bytes get "corrupted".
-	;		- You can think of it as a "seed". The OAM Corruption seed will be whatever the value of the Secondary OAM Address was.
-	;	- Take the current value of the Secondary OAM Address (a value from $00 to $1F) as the seed.
-	;	- Wait for rendering to be enabled, and a PPU cycle to occur from the pre-render line to the end of scanline 239.
-	;	- in a single ppu cycle, copy OAM[0] to OAM[Secondary OAM Address * 8]
-	;	- Copy OAM[1] to OAM[Secondary OAM Address * 8 + 1]
-	;	- Copy OAM[2] to OAM[Secondary OAM Address * 8 + 2] ... and this repeats through OAM[7] being copied to OAM[Secondary OAM Address * 8 + 7]
-	;	- Copy SecondaryOAM[0] to SecondaryOAM[Secondary OAM Address]
-	; To use the terminology, OAM Corruption corrupts a single "row" of Object Attribute Memory, where a "row" is 8 bytes.
-	;	- Row 0 is OAM Address $00 to $07.
-	;	- Row 1 is OAM Address $08 to $0F, and so on.
-	; So if OAM corruption occurred when secondary OAM Address was a value of 'n', OAM corruption will replace OAM row 'n' with the values of OAM row 0.
-	; And that's pretty much it for OAM corruption.
+	; So each "row" contains 8 bytes of primary OAM, and 1 byte of secondary OAM.
 	;
-	; Let's talk about the Secondary OAM Address in detail:
-	; During cycles 1 to 64 of a visible scanline, the secondary OAM address is going to be incremented every other cycle.
-	;	- cycles 1 and 2: Secondary OAM Address = $00
-	;	- cycles 3 and 4: Secondary OAM Address = $01
-	;	- cycles 5 and 6: Secondary OAM Address = $02
-	;	- ...
-	;	- cycles 61 and 62: Secondary OAM Address = $1E
-	;	- cycles 63 and 64: Secondary OAM Address = $1F
+	; But it gets more complicated. 
+	; If you've been imagining each read and write as, well, reading from an index of an array, or writing to an index of an array, we're going to need to change that.
+	; Every bit of OAM is connected to a bitline. "Reading" will take the value from the bit of OAM and update the bitline's value. "Writing" will take the bitlines value and overwrite the bit of OAM.
 	;
-	; During cycles 65 to 256, sprite evaluation is occurring, and the Secondary OAM Address will be from $00 to $1F depending on how sprite evaluation goes. But to recap:
-	;	- Odd cycles do not modify Secondary OAM Address, so let's focus on even cycles.
-	;	- If an object's Y position is in range of this scanline, write to secondary OAM, and increment Secondary OAM Address.
-	;	- Then the following even cycles will write to secondary OAM, and increment Secondary OAM Address.
-	;	- NOTE: If OAM Corruption occurs between cycles 65 through 256 when the secondary OAM address is not a multiple of 4, it appears to be "ceilinged" to the nearest multiple of 4.
-	;		- In other words, from cycles 65 to 256, OAM Corruption can only corrupt row 0, 4, 8, 16, 20, 24, or 28. (if Secondary OAM is full, Secondary OAM Address is $00.)
+	; Let's take a look at a specific column.
+	; Using column 0 as an example, we have 8 cells (used to represent an 8-bit value) except every cell is composed of two bits. (surprise!)
+	; Each cell is stored as both the value of the bit, and its compliment!
+	; So if the cell would be read as a 0, data is stored in this cell as '01', and if the cell would be read as 1, data is stored in this cell as '10'.
+	; (With the first value of the pair being the bit, and the second value being the compliment.)
 	;
-	; During cycles 257 through 320, Secondary OAM Address is incremented in a pattern during an 8 ppu cycle loop.
-	; On cycle 257, Secondary OAM Address is reset to 0, and then:
-	;	- cycle 0 of this loop will prep the sprite Y position, and increment Secondary OAM Address
-	;	- cycle 1 of this loop will prep the sprite pattern, and increment Secondary OAM Address
-	;	- cycle 2 of this loop will prep the sprite attributes, and increment Secondary OAM Address
-	;	- cycle 3 of this loop will prep the sprite X position, but the Secondary OAM Address is not incremented!
-	;	- cycle 4 of this loop will prep the sprite X position again, but also find the VRAM address of the sprite's low byte bit plane pattern data. The Secondary OAM Address is not incremented!
-	; 	- cycle 5 of this loop will prep the sprite X position again, but also set up the low byte of the pattern bit plane. The Secondary OAM Address is not incremented!
-	;	- cycle 6 of this loop will prep the sprite X position again, but also find the VRAM address of the sprite's high byte bit plane pattern data. The Secondary OAM Address is not incremented!
-	;	- cycle 7 of this loop will prep the sprite X position again, but also set up the high byte of the pattern bit plate. 
-	;		- The Secondary OAM Address IS incremented on cycle 7 of this loop!
-	;	- NOTE: If OAM Corruption occurs between cycles 257 through 320, the value of the secondary OAM address used for the corruption is different between clock alignments. Either the increment happens before / after being used.
-	;	- On Alignments 0 and 3, if the secondary OAM address is 6, and this is cycle 2 of the loop (which will increment the Secondary OAM Address) the OAM Corruption will occur on row 6, not row 7.
-	;	- On Alignments 1 and 2, if the secondary OAM address is 6, and this is cycle 2 of the loop (which will increment the Secondary OAM Address) the OAM Corruption will occur on row 7, not row 6.
+	; When reading from OAM, both bits of each cell are read, and fed into an "SR latch", the output of which is fed into the OAM buffer. More on that later.
+	;
+	; So to recap, every bit is actually two bits, because its compliment is also stored along with it.
+	; Every bit in every cell of every column is connected to a "bitline". (So every cell of every column has two bitlines.)
+	; Every bitline is connected to every row.
+	; So the bitline for cell 0 of column 0 is connected to all 32 rows.
+	; The bitline for cell 0's compliment of column 0 is connected to all 32 rows.
+	; Etc.
+	;
+	; In total there are 132 bitlines.
+	; Column 0 has sixteen bitlines.
+	; Column 1 has sixteen bitlines.
+	; Column 2 has ten bitlines. (The attribute byte)
+	; Column 3 has sixteen bitlines.
+	; Column 4 has sixteen bitlines.
+	; Column 5 has sixteen bitlines.
+	; Column 6 has ten bitlines. (The attribute byte)
+	; Column 7 has sixteen bitlines.
+	; Column 8 has sixteen bitlines.
+	;
+	; And again, every bit line is connected to 32 cells.
+	;
+	; Now here's how OAM works.
+	;
+	; On every single PPU cycle, OAM is accessed. (regardless of if rendering is enabled or not, or if we're in VBlank. OAM is accessed on EVERY ppu cycle.)
+	;
+	; The contents of the bitlines when the PPU clock goes low will determine what happens.
+	; When the clock goes low, a row and a column is selected. This will determine which byte of OAM we read from or write to.
+	; If a pair of bitlines is '10' or '01' then the value will be written to the cell in the selected column of the selected row.
+	; If a pair of bitlines is '11', then we read from the cell in the selected column of the selected row.
+	; (We'll touch on how the bitline and its compliment are both set to 1 in a moment)
+	; Keep in mind, when accessing a row of OAM, the entire row is accessed at once. Not just the selected column. Only the resulting bit lines for the selected column are read back afterwards though.
+	;
+	; When the PPU's clock goes high, OAM is "precharged".
+	; This sets every single bit line to 1. including the compliments!
+	; When precharge happens, none of the rows are selected, so nothing happens to OAM yet. Just the bit lines.
+	; This how is reading from OAM works. Now that the bitline pair is '11', the cell that gets read will update the bitline with the value (and its compliment) that gets read.
+	; Then the value that we read goes into a SR Latch.
+	; There are up to 8 bits per column, so there are 8 SR latches.
+	; Let's see how a pair of bitlines would update an SR latch.
+	; The value of '10' would result in the SR latch outputting the value 1.
+	; The value of '01' would result in the SR latch outputting the value 0.
+	;
+	; But what happens when reading from the attribute bytes? The attribute bytes of OAM are missing 3 pairs of bit lanes!
+	; In that case, the bitlanes that aren't attached to anything are left unaffected, and remain as '11' after acessing OAM.
+	; The value of '11' would result in the SR latch outputting the value 0. That's just how SR latches work: If both inputs are set, the output of the latch (and it's compliment) are both cleared.
+	; The compliment of this SR latch isn't used though, so don't worry about it. Only the main output.
+	;
+	; Okay, so the timing of everything thus far is:
+	; PPU Clock goes high, and the bitlines are all precharged to '11'.
+	; PPU Clock goes low, (if a write is occuring, the bitlines are updated for the write to the appropriate column) and OAM is now accessed. Either read or written based on the value of the bitlines.
+	; Then the resulting bitline-pairs for the accessed column are put into an SR latch, that will then populate the 8-bits of the OAM Buffer.
+	;
+	; And that's how reading and writing to OAM works. But it also sets up the stage for OAM corruption.
+	;
+	; OAM is accessed for the entire time the PPU clock is low.
+	; But the OAM address (which determines what row and what column to access) can be changed at any moment.
+	; During typical OAM Evaluation, the address is changed while the PPU clock is high. But other factors can change it while the PPU clock is low.
+	; For instance, suppose you write to $2003. That changes the OAM Address!
+	; What if rendering is suddenly enabled? That can change the OAM address as well, since the PPU always reads from primary OAM while rendering is disabled, but can read from secondary OAM (column 8) when rendering is enabled.
+	; And since the OAM Address can be changed at any moment, this can lead to issues.
+	;
+	; Allow me to walk through an example.
+	;
+	; The PPU is currently in the middle of drawing a visible scanline, and rendering has been enabled since before VBlank ended.
+	; Let's say we're looking at dot 10 of a scanline. At this moment, the PPU is getting ready to write to index 5 of secondary-OAM. That's column 8 of row 5.
+	; Suppose at this moment, rendering is disabled, and doesn't re-enable until the middle of VBlank.
+	; While rendering is disabled, the secondary OAM address does not change. The value of 5 persists.
+	; The value of primary OAM doesn't change either while rendering is disabled! Well, unless you write to $2003.
+	; For fun, let's do that. Let's write $80 to $2003 during VBlank.
+	; While rendering is disabled (or blanked, because we're in VBlank) OAM is *still* being accessed on every PPU cycle.
+	; So we read from row 16, column 0 every PPU cycle, and the value read there goes into the OAM Buffer.
+	; But now let's skip ahead to the first "visible" dot. (Dot 1 of scanline 261. The pre-render line)
+	; During this dot, something strage happens.
+	; First things first, while the PPU clock is high, precharge all the bitlines of OAM in preparation to read when the clock goes low.
+	; Though electricity travels pretty fast, it is not instantaneous.
+	; The moment the PPU clock goes low, the OAM address is still pointing to row 16, column 0. (Because the signal stating that rendering is blanked is still high)
+	; OAM is accessed at row 16. This affects every single bitline in every column. We're not writing during this cycle, so every bitline is read from their corresponding cells in this row.
+	; But now the signal stating that rendering is blanked has gone low. This is dot 1 of the pre-render line after all, we're no longer in VBlank!
+	; With that signal low, it turns out we're actually supposed to read from secondary OAM. (And then overwrite the value that we read with $FF before going into the OAM buffer)
+	; The address has changed, and we are now accessing row 5 (becuase that's where the secondary OAM address was previously left).
+	; But every single bitline has already been modified from when we accessed row 16 during this very same PPU cycle. They are no longer pre-charged.
+	; So now every bit line WRITES to every cell of column 5. Oh no!
+	; And that's OAM corruption.
+	;
+	; Basically, to make a long story short, the OAM address changes mid-access, and this results in the entire contents from the first row overwriting every cell in the newly accessed row.
+	; And hopefully it makes sense why that happens. The value of `11` tells the OAM cells to read, updating the value to `10` or `01`, which tells the OAM cells to write that value down after switching rows.
 	;
 	;
-	; Additional notes: OAM Corruption corrupting row 0 doesn't affect anything, since row 0 is the one that gets copied to the corrupted row. 
-	;	- This also means that OAM Corruption cannot affect the outcome of a (non-arbitrary) sprite zero hit.
-	; In addition to OAM becoming corrupt, I also believe the OAM address gets incremented in some situations where OAM Corruption occurs, so this test will also attempt to determine the OAM Address after the corruption occurs.
-
-	; Things I need to test for:
-	; OAM Corruption during cycles 1 to 64. (easy to do)
-	; OAM Corruption during cycles 257 to 320. (easy to do as well)
-	; OAM Corruption during cycles 65 to 256, with varying values of the Secondary OAM Address. (Not easy)
+	; Okay, okay. I get it. You probably aren't emulating your PPU with half-cycle precision, so can I just explain this in english please?
+	; If you access two OAM addresses in the same cycle, then you actually write to a bunch of addresses during the second access. That's it.
+	; Here is how this very specific controlled form of OAM corruption works.
+	; We're going to disable rendering during a visible scanline, then enable rendering during VBlank. 
+	; Then on the first visible PPU cycle after rendering enables, we're going to encounter an edge case in which 9 bytes of OAM are going to get overwritten.
+	; The 9 bytes that get overwritten depend on the secondary OAM address, and the primary OAM address. Neither of which change on their own while rendering is disabled.
+	; The 9 bytes of primary OAM address row overwrite the 9 bytes of the secondary OAM address row.
 	;
-	; I also need to make sure the results of this test are consistent regardless of the CPU / PPU Clock alignments.
-	;	- So I need some sort of method to calibrate this?
+	; Keep in mind, that's only how OAM corruption works in this case.
+	; OAM corruption can also occur when writing to $2003, but since the timing of that is clock-alignment-specific, I won't be testing for that here.
+	;
+	; Okay, so what do you need to do to pass this test?
+	; If you aren't emulating at a half-clock scale, then you are probably going to have to "fake it".
+	; You can check if the OAM2 Address would point to a different row of OAM than the OAM1 Address on dot 1 of the pre-render line, or whenever you enable rendering.
+	; And if so, just copy the 9 bytes from the primary OAM Address' row to the secondary OAM Address' row. But only if you are actually using the secondary OAM address on the dot in which rendering is enabled.
+	; It's pretty convenient that dot 1 always uses the secondary OAM address.
 	
-	; Our first goal should be to calibrate the test so it works regardless of CPU/PPU clock alignments.
-	; Depending on the CPU/PPU Clock alignments, the OAM corruption will occur: (at least on my console. The results are probably different on other consoles. It might be revision specific?)
-	;	- Alignment 0: 2 ppu cycles after writing to $2001
-	;	- Alignment 1: 3 ppu cycles after writing to $2001
-	;	- Alignment 2: 3 ppu cycles after writing to $2001
-	;	- Alignment 3: 2 ppu cycles after writing to $2001
-	; Unfortunately, this doesn't correlate 1 to 1 with disabling rendering preventing a sprite-zero-hit.
-	; That means, hilariously enough, the only way to calibrate this is to just corrupt OAM on a cycle that would either corrupt 1 row or another depending on clock alignment, and check which row it was.
-	; Which of course, means your emulator needs to implement OAM corruption in order to calibrate this.
-	; so that leads us to:
 	
 	;;; Test 1 [OAM Corruption]: This emulator won't infinitely loop when running my sync test ;;;
 	LDA <result_VblankSync_PreTest
 	CMP #1
 	BNE FAIL_OAM_Corruption
-	; also you can read from OAM. that's important.
+	; also verify that you can read from OAM. that's important.
 	JSR OAMDATA_Check
 	BEQ FAIL_OAM_Corruption_RevE ; Revision E detected.
 	CMP #$5A
@@ -15607,65 +15734,6 @@ TEST_INC4014_BNEFAIL: ; I ran out of bytes to branch from the bottom of this tes
 	RTS
 ;;;;;;;
 
-TEST_AttributesAsTiles:
-	;;; Test 1 [Attributes as Tiles]: The attribute table bytes can be rendered as tile data if the VRAM Address is set to $23C0, or 2FC0 ;;;
-	; In this example, I'm moving the VRAM Address (the v register of the PPU) to $2FC0.
-	; This results in the top 16 scanlines on the screen reading from $2FC0 through $2FFF as tile data!
-	; In this test, I write the value $24 to all of these bytes, (an empty tile) except for a single tile, where I write $25 (a '.' symbol.)
-	; This test relies on a sprite zero hit with the attribute tiles being rendered.
-
-	JSR DisableRendering
-	JSR ClearNametable2_With24 ; Nametable 2 is polluted from other tests. Since it gets drawn during this test, let's clear it first.
-
-	JSR SetPPUADDRFromWord ; move the v register to $2FC0
-	.byte $2F, $C0
-
-	LDA #$24
-	LDX #$40
-TEST_AttributesAsTiles_loop:
-	STA $2007	; Write $24 to the following $40 bytes. (everything from $2FC0 to $2FFF)
-	DEX
-	BNE TEST_AttributesAsTiles_loop
-
-	JSR SetPPUADDRFromWord ; move the v register to $2FC8
-	.byte $2F, $C8
-	LDA #$25
-	STA $2007 ; Write $25 to VRAM $2FC8.
-	JSR SetUpSpriteZero
-	.byte $00, $25, $FF, $40
-
-	JSR SetPPUADDRFromWord ; Set the v and t registers to $2FC0 for the test.
-	.byte $2F, $C0	
-	JSR DoSpriteZeroHitTest ; This just renders a full screen and reads from $2002, AND #$40
-	BEQ FAIL_AttributesAsTiles ; If sprite zero hit did not occur, fail the test.
-	; Let's also verify the sprite zero hits are properly working by intentionally missing this sprite zero hit.
-	JSR SetUpSpriteZero
-	.byte $00, $25, $FF, $42
-	JSR DoSpriteZeroHitTest ; This just renders a full screen and reads from $2002, AND #$40
-	BNE FAIL_AttributesAsTiles ; If sprite zero hit did not occur, fail the test.
-	INC <ErrorCode
-	
-	;;; Test 2 [Attributes as Tiles]: With a vertical nametable arrangement, which nametable is drawn when 't' points to the attribute tables? ;;;
-	; Surprise! It should render the same nametable as the attribute bytes we are looking at!
-	LDA #0
-	STA <dontSetPointer
-	JSR PrintCHR
-	.word $2C38
-	.byte $25, $FF
-	JSR SetPPUADDRFromWord ; Set the v and t registers to $2FC0 for the test.
-	.byte $2F, $C0	
-	JSR SetUpSpriteZero
-	.byte $18, $25, $FF, $C0
-	JSR DoSpriteZeroHitTest ; This just renders a full screen and reads from $2002, AND #$40
-
-	BEQ FAIL_AttributesAsTiles ; If sprite zero hit did not occur, fail the test.	
-	;; END OF TEST ;;
-
-	LDA #1
-	RTS
-;;;;;;;
-
-FAIL_AttributesAsTiles:
 FAIL_tRegisterQuirks:
 	JMP TEST_Fail
 ;;;;;;;;;;;;;;;;;
@@ -15974,7 +16042,7 @@ TEST_Scanline0Sprites_ClearPg2: ; clear page 2 (used for OAM DMA) with all zeroe
 	BNE TEST_Scanline0Sprites_ClearPg2
 
 	JSR SetUpSpriteZero ; And set up sprite zero in this way.
-	.byte $00, $C6, $00, $80
+	.byte $00, $C6, $03, $80
 	; CHR $C6 is a single pixel on row 5:
 	;
 	; . . . . . . . .

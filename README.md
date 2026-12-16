@@ -697,7 +697,7 @@ or
   3: Misaligned OAM should be able to trigger a sprite zero hit.  
 
 ### Misaligned OAM Behavior
-  1: Misaligned OAM should be able to trigger a sprite zero hit.  
+  1: Misaligned OAM should be able to trigger a sprite zero hit, or the sprite overflow flag is not working properly.  
   2: Misaligned OAM should stay misaligned until an object's Y position is out of the range of this scanline, at which point the OAM address is incremented by 4 and bitwise ANDed with $FC.  
   3: If Secondary OAM is full when the Y position is out of range, instead of incrementing the OAM Address by 4 and bitwise ANDing with $FC, you should instead only increment the OAM address by 5.  
   4: Misaligned OAM should realign if an object's X position is out of the range of this scanline, at which point the OAM address is incremented by 1 and bitwise ANDed with $FC.  
@@ -760,6 +760,7 @@ or
 ### Attributes as Tiles
   1: Moving the PPU t register to an attribute table should render the attribute bytes as tile data in scanlines 0 to 15. Results are tested via a sprite zero hit.  
   2: With the t register pointing to an attribute table, scanlines 16 to 239 should be from the same nametable as the attributes.  
+  3: Under normal circumstances, the screen should skip over the attribute bytes when the vertical scroll crosses nametables.  
 
 ### Stale BG Shift Registers
   1: Sprite Zero Hits should be working.  
