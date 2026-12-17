@@ -3015,11 +3015,11 @@ TEST_StaleSpriteShiftRegs:
 	; Basically, if a sprite should be drawn at a specific X coordinate, disabling rendering before that dot won't affect it.
 
 	JSR SetUpSpriteZero           ; Prepare sprite zero with the following values:
-	.byte $05, $C5, $03, $FE      ; 1x8 pixel stripe, but it's placed at X=$FE.	
+	.byte $04, $C5, $03, $FE      ; 1x8 pixel stripe, but it's placed at X=$FE.	
 	JSR OAMDMAWithPage2           ; OAM DMA with page 2.
 	
 	JSR WriteToPPUADDRWithByte    ; Put a box at $2C1F for the attempted sprite zero hit (that will fail)
-	.byte $2C, $1F                ; Address $2C1F (upper right corner of the screen.)
+	.byte $2C, $1D                ; Address $2C1D (Slightly to the left of the upper right corner of the screen.)
 	.byte $FE, $FF                ; CHR $FE, (solid 8x8 box) followed by the terminator byte.
 	
 	JSR WriteToPPUADDRWithByte    ; While we're here, we might as well put a box at $2C00 for the next part of the test.
@@ -3038,6 +3038,8 @@ TEST_StaleSpriteShiftRegs:
 	                              ; Rendering was disabled for 18 ppu cycles, but the sprite counters were NOT halted during that time.
 	                              ; If they were halted, then the sprite wouldn't be drawn at all, as HBlank would begin before the counters reach zero.
 	                              ; But since they weren't halted, the sprite will still be drawn at X=FE, therefore the sprite zero hit still works.
+	                              ; Oh, right. Also an important detail... the background character we're colliding with is being drawn at $2C1D, which is NOT the right edge of the screen.
+	                              ; Disabling rendering briefly does cause the 'v' register to stop updating, so it falls behind a few tiles, and draws that character on the right edge of the screen for that scanline.
 	JSR WaitForVBLSpriteZeroHit   ; Wait for vblank and load A with $2002.6
 	BEQ FAIL_StaleSpriteShiftRegs ; Fail the test if a sprite zero hit did not occur here.
 	INC <ErrorCode
