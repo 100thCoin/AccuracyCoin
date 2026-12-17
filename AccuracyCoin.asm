@@ -16467,7 +16467,7 @@ TEST_BGSerialIn_Loop:
 TEST_BGSerialIn_WasteACycle:
 	DEY                                                          ; +2 = 106
 	BEQ TEST_BGSerialIn_Exit ; Exit the loop if Y = 0.           ; +2 = 108
-	NOP                                                          ; +3 = 111 (Oof, the branch here now crosses a page boundary?! This NOP is +2 cycles, but the branch took one more than expected.)
+	LDA <$00                                                     ; +3 = 111
 	JMP TEST_BGSerialIn_Loop                                     ; +3 = 114
 TEST_BGSerialIn_Exit:
 	LDA $2002                ; Anyway, I could've just done that once instead of across the entire screen, but it was suggested to make it more visible.
