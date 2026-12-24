@@ -14776,8 +14776,18 @@ ControlledOAMCorruption_Stall:           ;
 	BPL ControlledOAMCorruption_Stall    ; 100 + 2 + 3 + 9 = 114
 	                                     ;
 	LDA #0                               ;
-	STA $2001                            ; Disable rendering on dot (Y *2 + 1)
+	STA $2001                            ; Disable rendering on dot (Y * 2 + 1)
 	                                     ; In other words, disable rendering when the OAM2 address is Y.
+	                                     ;
+	                                     ; "But if rendering is disabled on dot 31, wouldn't that be *before* OAM2ADDR is incremented to $0F?"
+	                                     ; You would think that, wouldn't you.
+	                                     ; In short, there's an additional 1 ppu cycle delay *after* DBE goes low and the write to $2001 is finally latched by the ppu, before the "Rendering is disabled" signal is high.
+	                                     ; This results in, despite rendering being disabled on dot 31, the OAM2ADDR is still incremented.
+	                                     ;
+	                                     ; Keep in mind that the CPU and PPU clocks are not guaranteed to be synced with each other, so "Disable rendering on dot (Y * 2 + 1)" has some sub-cycle tolerance.
+	                                     ; You might disable rendering on dot 30 as the PPU clock is low, you might disable rendering on dot 32 while the clock is still high.
+	                                     ; Regardless, this test is carefully timed such that the OAM2ADDR will be $0F, assuming you are emulating the delay properly.
+	                                     ;
 	JSR WaitForVBlank                    ; Wait for vblank
 	LDA <$22                             ; A = X.
 	; At this point, OAM1 address is zero.
