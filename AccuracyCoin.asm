@@ -14536,29 +14536,6 @@ TEST_ControllerClocking_SkipT2:
 	LDA #9 ; success code 2. (Famicom)
 	RTS
 ;;;;;;;
-	
-TEST_OAM_Corruption_Evaluate:
-	; Copy OAM to RAM and see which row was corrupt.
-	LDX #0
-TEST_OAM_Corruption_Loop1:
-	LDA $2004	; Read from OAM
-	STA $500, X	; Store on page 5
-	STA $2004	; Write back to OAM, incrementing the OAM address.
-	INX			; X++, loop until X=0
-	BNE TEST_OAM_Corruption_Loop1
-	; The contents of OAM are now on page 5.
-	LDX #8	; Start X at 8. This will be OAM row 2.
-TEST_OAM_Corruption_Loop2:
-	LDA $500, X	; Read every 8th byte from the data copied from OAM to page 5.
-	BEQ TEST_OAM_Corruption_Exit2
-	TXA		; instead of 8 INX instructions...
-	CLC		; I transfer X to A...
-	ADC #8	; and add 8 to A...
-	TAX		; then transfer A to X.
-	BNE TEST_OAM_Corruption_Loop2 ; Loop until X == 0.
-TEST_OAM_Corruption_Exit2:
-	RTS
-;;;;;;;
 
 FAIL_OAM_Corruption_RevE:
 	JMP Stress2004_RevE
@@ -14716,95 +14693,134 @@ TEST_OAM_Corruption:
 	
 	
 	;;; Test 1 [OAM Corruption]: This emulator won't infinitely loop when running my sync test ;;;
-	LDA <result_VblankSync_PreTest
-	CMP #1
-	BNE FAIL_OAM_Corruption
-	; also verify that you can read from OAM. that's important.
-	JSR OAMDATA_Check
-	BEQ FAIL_OAM_Corruption_RevE ; Revision E detected.
-	CMP #$5A
-	BNE FAIL_OAM_Corruption	
-	INC <ErrorCode
-	; Okay, now that we know this emulator won't crash, that *actually* leads us to:
+	LDA <result_VblankSync_PreTest ;
+	CMP #1                         ;
+	BNE FAIL_OAM_Corruption        ;	
+	JSR OAMDATA_Check              ; also verify that you can read from OAM. that's important.
+	BEQ FAIL_OAM_Corruption_RevE   ; Revision E detected.
+	CMP #$5A                       ;
+	BNE FAIL_OAM_Corruption        ;
+	INC <ErrorCode                 ; Okay, now that we know this emulator won't crash, that *actually* leads us to:
 	
-	;;; Test 2 [OAM Corruption]: Disabling rendering in the middle of a visible scanline can cause OAM Corruption ;;;
-	; This is the simplest form of this test. (Use the pre-render line since dot 0 of line 0 is skipped every other frame)
-	; Run STA $2001, disabling rendering. The write cycle should occur on dot 7 of scanline 0.
-	; If rendering is disabled on dot 7 (no delay was implemented) row 3 will become corrupt.
-	; If rendering is disabled on dot 9 (2 cycle delay) row 4 will become corrupt.
-	; If rendering is disabled on dot 10 (3 cycle delay) row 5 will become corrupt.
-	; If rendering was disabled on any other dot, your emulator's delay is probably wrong. (Or it's emulating some PPU revision I haven't tested)
+	;;; Test 2 [OAM Corruption]: Verify OAM corruption works. ;;;
+	LDX #$00                       ; Row 0...
+	LDY #$0F                       ; ...gets copied into row $0F. 
+	JSR ControlledOAMCorruption    ; Corrupt row Y with row X.
+	BNE FAIL_OAM_Corruption2       ; If OAM was not corrupted, fail the test.
+	INC <ErrorCode                 ; Okay, now that we know this emulator won't crash, that *actually* leads us to:
 	
-	; Let's begin.	
-	JSR ClearPage2	; page 2 is all $FFs.
-	LDA #0		; A = 0
-	STA $200	; This will be our "marker" to determine which OAM row became a copy of row 0.
-	JSR Sync_ToPreRenderDot324 ; This function runs an OAM DMA, enables rendering, and returns such that this next CPU cycle lands on dot 324 of the pre-render line.
-	; (The OAM DMA and enabling rendering happen in the same VBlank this returns in.)
-	; (Ignore the fact that of this might be dot 323. Dot 0 of scanline 0 will be skipped in that situation)
-	; There are 341 cycles in a scanline, so if we want to write to $2001 on a specific dot, let's do some counting.
-	; 342 - 324 = 18 PPU cycles, or 6 CPU cycles.
-	; Let's just stall for 5 cycles, then write to $2001.
-	LDA <$00 ; stall for 3 cycles
-	LDA #0	 ; Write #0 to $2001 to disable rendering.
-	STA $2001; Pending OAM Corruption. Once rendering is re-enabled, it will occur.
-	; Stall until VBlank
-	JSR ClockslideFromWord
-	.word 27400
-	; we're in VBlank now.
-	LDA #$10	; 
-	STA $2001	; Enable rendering. (OAM won't actually become corrupt until dot 0 of the pre-render line.)
-	JSR Clockslide_29780	; just stall for an entire frame.
-	JSR DisableRendering	; And disable rendering so we can fully read OAM.
-	JSR TEST_OAM_Corruption_Evaluate ; Transfer OAM to page 5 of RAM and read every 8th byte. X = 8*(the corrupt row of OAM) when returning.
-	CPX #0
-	BEQ FAIL_OAM_Corruption	; If X makes it to zero without detecting a corrupted row of OAM, fail the test.
-	; Okay, we passed test one, but at the same time, we also performed a bit of a "calibration" test of sorts.
-	; Depending on the value of X, we know how many cycles passed between writing to $2001 and the OAM corruption being "seeded".
-	; If X == 8*3, the delay was 0 ppu cycles. (shouldn't occur on real hardware)
-	; If X == 8*4, the delay was 2 ppu cycles.
-	; If X == 8*5, the delay was 3 ppu cycles.
-	STX <$50 ; This could be useful for debugging?
-	INC <ErrorCode
-	
-	;;; Test 3 [OAM Corruption]: OAM Does not get corrupt immediately after disabling rendering ;;;
-	JSR Sync_ToPreRenderDot324 ; Like before, sync the CPU with rendering enabled after an OAM DMA.
-	LDA <$00 ; stall for 3 cycles
-	LDA #0	 ; Write #0 to $2001 to disable rendering.
-	STA $2001; Pending OAM Corruption. Once rendering is re-enabled, it will occur.
-	; So what happens if we read from OAM right now?
-	; Let's make sure it hasn't been corrupt yet.
-	JSR TEST_OAM_Corruption_Evaluate
-	CPX #0
-	BNE FAIL_OAM_Corruption ; If X does not make it to zero (it detected a corrupted row of OAM), fail the test.
-	INC <ErrorCode
-	
-	;;; Test 4 [OAM Corruption]: OAM Does not get corrupt immediately after re-enabling rendering ;;;
-	; You have to wait until the first ppu cycle on a line between the pre-render-line and line 339.
-	JSR Sync_ToPreRenderDot324 ; Like before, sync the CPU with rendering enabled after an OAM DMA.
-	LDA <$00 ; stall for 3 cycles
-	LDA #0	 ; Write #0 to $2001 to disable rendering.
-	STA $2001; Pending OAM Corruption.
-	; Stall until VBlank
-	JSR ClockslideFromWord
-	.word 27400
-	; we're in VBlank now.
-	LDA #$10	; 
-	STA $2001	; Enable rendering. (OAM won't actually become corrupt until dot 0 of the pre-render line.)
-	LDA #0
-	STA $2001	; and disable again for the ability to actually read everything from OAM.
-	JSR TEST_OAM_Corruption_Evaluate
-	CPX #0
-	BNE FAIL_OAM_Corruption2 ; If X does not make it to zero (it detected a corrupted row of OAM), fail the test.
+	;;; Test 3 [OAM Corruption]: Verify OAM corruption with varying rows. ;;;
+	                               ; Previously, we used OAM Corruption to copy row 0 into another row. Let's verify that OAM corruption can affect other rows!
+	LDX #$01                       ;
+	LDY #$1B                       ;
+	JSR ControlledOAMCorruption    ; Corrupt row Y with row X.
+	BNE FAIL_OAM_Corruption2       ;
+	LDX #$17                       ;
+	LDY #$02                       ;
+	JSR ControlledOAMCorruption    ; Corrupt row Y with row X.
+	BNE FAIL_OAM_Corruption2       ;
+	LDX #$06                       ;
+	LDY #$07                       ;
+	JSR ControlledOAMCorruption    ; Corrupt row Y with row X.
+	BNE FAIL_OAM_Corruption2       ;
+	                               ;
+	;; END OF TEST ;;              ;
+	LDA #1                         ;
+	RTS                            ;
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-	;; END OF TEST ;;
-	LDA #1
-	RTS
-;;;;;;;
 
 FAIL_OAM_Corruption2:
 	JMP TEST_Fail
 ;;;;;;;;;;;;;;;;;
+
+OAMCorruption_Setup:
+	JSR ClearPage2                 ; Clear OAM.
+	LDX #0                         ;
+	LDY #$1F                         ;
+OAMCorruption_OAMLoop:             ; write the row number into column 0 of every row of OAM.
+	TYA                            ; 
+	ASL A                          ; For example:
+	ASL A                          ; 00 FF FF FF FF FF FF FF
+	ASL A                          ; 01 FF FF FF FF FF FF FF
+	TAX                            ; 02 FF FF FF FF FF FF FF
+	TYA                            ; you get the idea.
+	STA $200, X                    ;
+	DEY                            ;
+	BPL OAMCorruption_OAMLoop      ;
+	RTS                            ;
+
+ControlledOAMCorruption:                 ;
+	STX <$22                             ; Source
+	STY <$23                             ; Destination
+	
+	JSR OAMCorruption_Setup              ; Set up OAM for this test.
+	
+	JSR Sync_ToLine0Dot1                 ; Sync to dot 1
+	                                     ;
+	; Overhead
+	JSR Clockslide_100                   ; Stall for a bit
+	JSR Clockslide_100                   ;
+	JSR Clockslide_15                    ;
+	LDA <$23                             ;
+	ASL A                                ;
+	TAX                                  ;
+	; End overhead
+	                                     ;
+ControlledOAMCorruption_Stall:           ;
+	JSR Clockslide_100                   ;
+	LDA <$00                             ;
+	LDA <$00                             ; 9 cycles
+	LDA <$00                             ;
+	DEX                                  ;
+	BPL ControlledOAMCorruption_Stall    ; 100 + 2 + 3 + 9 = 114
+	                                     ;
+	LDA #0                               ;
+	STA $2001                            ; Disable rendering on dot (Y *2 + 1)
+	                                     ; In other words, disable rendering when the OAM2 address is Y.
+	JSR WaitForVBlank                    ; Wait for vblank
+	LDA <$22                             ; A = X.
+	; At this point, OAM1 address is zero.
+	; Let's just skip this next step if X is zero.
+	BEQ ControlledOAMCorruption_Skip2003
+	ASL A                                ;
+	ASL A                                ;
+	ASL A                                ; Multiply by 8 to convert to row.
+	STA $2002                            ; Store to PPU Read Buffer
+	LDX #0                               ; X = 0.
+	STA $2003, X                         ; Safely write to $2003 without running the risk of further OAM corruption.
+ControlledOAMCorruption_Skip2003:        ;
+	LDA #$1E                             ;
+	STA $2001                            ; Now that it's vblank, let's enable rendering.
+	                                     ;
+	JSR Clockslide_29780                 ; Stall for a whole frame. (OAM Corruption happens during this)
+	                                     ;
+	LDA #$0                              ; 
+	STA $2001                            ; Disable rendering again so we can read from OAM without issue.
+	JSR CopyOAMToPage5                   ; Read from OAM without issue.
+	                                     ;
+	LDX #0                               ;
+	LDY #0                               ;
+ControlledOAMCorruption_Transfer         ;
+	LDA $500, Y                          ;
+	STA $50, X                           ;
+	INX                                  ;
+	INY                                  ; Y += 8.
+	INY                                  ; Yeah, I could probably optimize this, but it's easier to read this way.
+	INY                                  ;
+	INY                                  ;
+	INY                                  ;
+	INY                                  ;
+	INY                                  ;
+	INY                                  ;
+	BNE ControlledOAMCorruption_Transfer ;
+	                                     ;
+	LDX <$23                             ; X = the source row.
+	LDA <$50, X                          ; load A.
+	LDX <$22                             ; X = the destination row.
+	CMP <$50, X                          ; Compare with the value in the destination row.
+	RTS                                  ; And RTS so the branch to FAIL doesn't need to do any stack stuff.
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 CopyLowestPageBytesTo60:
 	LDA $7FF
